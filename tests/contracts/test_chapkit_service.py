@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import pickle
 
+import numpy as np
 import pandas as pd
 import pytest
 from chapkit.data import DataFrame
@@ -239,3 +240,33 @@ def test_values_sent_to_chap_never_need_exponent_notation():
     assert output["sample_1"].tolist() == [0.0, 3.33, 0.0]
     values = output[["sample_0", "sample_1"]].to_numpy().ravel()
     assert not ((values > 0) & (values < 0.01)).any()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["xgboost", "lightgbm"])
+async def test_case_free_zones_yield_no_quantile_dhis2_would_reject(engine):
+    # Zones without any case get near-zero forecasts; before 0.4.1 the log-scale
+    # samples around them reached 1e-7, and so did the quantiles CHAP computes
+    # (np.quantile at the Modeling App's 0.1/0.25/0.5/0.75/0.9) for DHIS2.
+    config_data = SyntheticConfig(
+        n_locations=12, n_weeks=80, disease="cholera", missing_rate=0.0, seed=11
+    )
+    history = generate_synthetic_history(config_data)
+    case_free = sorted(history["location"].unique())[:4]
+    history.loc[history["location"].isin(case_free), "disease_cases"] = 0.0
+    config = _small_config(engine).model_copy(update={"prediction_periods": 3})
+
+    descriptor = await on_train(config, DataFrame.from_pandas(history))
+    output = (
+        await on_predict(
+            config,
+            descriptor,
+            DataFrame.from_pandas(history),
+            DataFrame.from_pandas(_future_from(history)),
+        )
+    ).to_pandas()
+
+    samples = output[[c for c in output.columns if c.startswith("sample_")]].to_numpy(float)
+    quantiles = np.quantile(samples, [0.1, 0.25, 0.5, 0.75, 0.9], axis=1)
+    assert not ((quantiles > 0) & (quantiles < 1e-6)).any()
+    assert not ((samples > 0) & (samples < 0.01)).any()
