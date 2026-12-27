@@ -579,6 +579,10 @@ evaluation and roadmap.
 - [CITATION.cff](CITATION.cff): how to cite the software. GitHub shows it under
   "Cite this repository".
 
+## Authors
+
+Designed and developed by Ebed Meleck, with the HISP DRC engineering team.
+
 ## License
 
 Copyright (C) 2026 HISP DRC.

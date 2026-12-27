@@ -14,6 +14,8 @@ different commit under a version it already knows.
   image.
 - `deploy/compare_backtests.py` works against CHAP 2.4.0: it reads the forecasts
   from the endpoint that returns them, and numbers horizons from 1.
+- Name Ebed Meleck as author in the citation file, the package metadata and the
+  README.
 
 ## 0.4.2 - 2026-12-27
 

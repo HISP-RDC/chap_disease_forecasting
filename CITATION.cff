@@ -7,6 +7,8 @@ abstract: >-
   climate-sensitive diseases, such as malaria and cholera, up to 12 weeks ahead
   with XGBoost, LightGBM and automatic selection between them.
 authors:
+  - given-names: Ebed
+    family-names: Meleck
   - name: HISP DRC engineering team
 version: 0.4.2
 date-released: "2026-12-27"
