@@ -8,7 +8,8 @@ Usage (on the CHAP host; standard library only):
 Every forecast of A is matched with the forecast of B for the same zone, week
 and forecast origin, and scored against the observed cases from CHAP:
 
-- CRPS from the predictive samples and absolute error of the median;
+- CRPS and absolute error of the median, from 100 quantiles of each forecast
+  (CHAP does not return the samples; the CRPS differs by less than 0.1 %);
 - the share of matched forecasts, and of zones, where A scores better;
 - a two-sided sign test over zones (does A win in more zones than chance?);
 - a 95 % confidence interval of the CRPS and MAE ratios A/B, by bootstrap over
@@ -28,13 +29,16 @@ import random
 import re
 import statistics
 import sys
+import urllib.error
+import urllib.parse
 import urllib.request
 from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 _PERIOD = re.compile(r"^(\d{4})-?W(\d{1,2})$")
-Key = tuple[str, str, str]  # (zone, period, origin)
+Key = tuple[str, str, str]  # (zone, period, first forecast period of the split)
+QUANTILES = [(index + 0.5) / 100 for index in range(100)]
 
 
 def _get(url: str, token: str | None) -> Any:
@@ -45,13 +49,6 @@ def _get(url: str, token: str | None) -> Any:
         request.add_header("Authorization", f"Bearer {token}")
     with urllib.request.urlopen(request, timeout=300) as response:  # noqa: S310
         return json.load(response)
-
-
-def _field(row: Mapping[str, Any], *names: str) -> Any:
-    for name in names:
-        if name in row:
-            return row[name]
-    raise KeyError(names[0])
 
 
 def week_index(period: str) -> int:
@@ -76,18 +73,31 @@ def median(samples: Sequence[float]) -> float:
     return float(statistics.median(samples))
 
 
-def forecasts_by_key(backtest: Mapping[str, Any]) -> dict[Key, list[float]]:
-    rows: dict[Key, list[float]] = {}
-    for row in backtest["forecasts"]:
-        key = (
-            str(_field(row, "orgUnit", "org_unit")),
-            str(row["period"]),
-            str(_field(row, "lastSeenPeriod", "last_seen_period")),
+def forecasts_by_key(entries: Iterable[Mapping[str, Any]]) -> dict[Key, list[float]]:
+    """Group the rows of CHAP's evaluation-entry, one per quantile, by forecast."""
+
+    rows: dict[Key, list[float]] = defaultdict(list)
+    for entry in entries:
+        key = (str(entry["orgUnit"]), str(entry["period"]), str(entry["splitPeriod"]))
+        rows[key].append(float(entry["value"]))
+    return dict(rows)
+
+
+def fetch_backtest(
+    base: str, backtest_id: int, token: str | None
+) -> tuple[str, dict[Key, list[float]]]:
+    """Model name and forecasts of a backtest.
+
+    One request per split, because CHAP's only web worker is busy while it answers.
+    """
+    info = _get(f"{base}/v1/crud/backtests/{backtest_id}/info", token)
+    forecasts: dict[Key, list[float]] = {}
+    for split in sorted(info["splitPeriods"]):
+        query = urllib.parse.urlencode(
+            {"backtestId": backtest_id, "splitPeriod": split, "quantiles": QUANTILES}, doseq=True
         )
-        values = [float(value) for value in row["values"]]
-        if values:
-            rows[key] = values
-    return rows
+        forecasts |= forecasts_by_key(_get(f"{base}/v1/analytics/evaluation-entry?{query}", token))
+    return str(info["modelId"]), forecasts
 
 
 def observed_by_key(actual: Mapping[str, Any]) -> dict[tuple[str, str], float]:
@@ -152,7 +162,7 @@ def compare(
             table[zone][0] += a
             table[zone][1] += b
             table[zone][2] += 1
-        horizon = week_index(period) - week_index(origin)
+        horizon = week_index(period) - week_index(origin) + 1
         by_horizon[horizon][0] += score_a
         by_horizon[horizon][1] += score_b
         by_horizon[horizon][2] += 1
@@ -213,20 +223,21 @@ def main(argv: Sequence[str]) -> int:
         return 2
     base = os.environ.get("CHAP_URL", "http://localhost:8000").rstrip("/")
     token = os.environ.get("CHAP_API_TOKEN") or None
-    first, second = argv
-    backtest_a = _get(f"{base}/v1/crud/backtests/{first}/full", token)
-    backtest_b = _get(f"{base}/v1/crud/backtests/{second}/full", token)
-    observed = observed_by_key(_get(f"{base}/v1/analytics/actual-cases/{first}", token))
-    observed_b = observed_by_key(_get(f"{base}/v1/analytics/actual-cases/{second}", token))
+    first, second = (int(value) for value in argv)
+    try:
+        name_a, forecasts_a = fetch_backtest(base, first, token)
+        name_b, forecasts_b = fetch_backtest(base, second, token)
+        observed = observed_by_key(_get(f"{base}/v1/analytics/actual-cases/{first}", token))
+        observed_b = observed_by_key(_get(f"{base}/v1/analytics/actual-cases/{second}", token))
+    except urllib.error.HTTPError as error:
+        hints = {401: "set CHAP_API_TOKEN to CHAP's token", 404: "unknown backtest id"}
+        print(f"CHAP answered {error.code}: {hints.get(error.code, error.reason)}", file=sys.stderr)
+        return 1
     shared = set(observed) & set(observed_b)
     if any(observed[key] != observed_b[key] for key in shared):
         print("warning: the two datasets disagree on some observed cases", file=sys.stderr)
-    result = compare(forecasts_by_key(backtest_a), forecasts_by_key(backtest_b), observed)
-    names = (
-        str(_field(backtest_a, "modelId", "model_id")),
-        str(_field(backtest_b, "modelId", "model_id")),
-    )
-    print(report(result, names))
+    result = compare(forecasts_a, forecasts_b, observed)
+    print(report(result, (name_a, name_b)))
     return 0
 
 
