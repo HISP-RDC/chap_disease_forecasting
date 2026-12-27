@@ -14,6 +14,9 @@ different commit under a version it already knows.
   image.
 - `deploy/compare_backtests.py` works against CHAP 2.4.0: it reads the forecasts
   from the endpoint that returns them, and numbers horizons from 1.
+- Name Ebed Meleck Makoso as author, with the HISP RDC Engineering Team, in the
+  citation file, the package metadata, the README, the marketplace entry and the
+  service information that CHAP displays. The copyright line names the author.
 
 ## 0.4.2 - 2026-12-27
 
