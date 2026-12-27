@@ -46,23 +46,6 @@ def _eligible(
 
 
 @dataclass(frozen=True)
-class ManualSelectionPolicy:
-    model_name: str
-
-    def select(
-        self, scores: list[HistoricalScore], forecast_origin: pd.Timestamp
-    ) -> SelectionDecision:
-        known = tuple(score for score in scores if score.model_name == self.model_name)
-        return SelectionDecision(
-            policy="manual",
-            selected_models=(self.model_name,),
-            weights=(1.0,),
-            reason="model explicitly selected by configuration",
-            scores=known,
-        )
-
-
-@dataclass(frozen=True)
 class ChampionChallengerPolicy:
     champion: str
     challenger: str
