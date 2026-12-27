@@ -53,3 +53,5 @@ deploy/secrets/
 #ia
 prompt.md
 WORKLOG.md
+# Working notes and server-specific runbooks, kept on this machine only
+/docs/local/

@@ -20,11 +20,12 @@ It was built for health-zone level surveillance in the DRC (514 zones), but
 nothing in it is country-specific: any CHAP deployment with weekly case data,
 rainfall, temperature and population can use it.
 
-> **Status: `0.4.0`, assessed status orange.** The software is tested end to end
-> on synthetic data only. It has not been validated scientifically on real
-> surveillance data. Run a CHAP backtest on your own data, for each disease,
-> and have it reviewed by an epidemiologist before using the forecasts for
-> decisions.
+> **Status: `0.4.1`, assessed status orange.** The software is tested end to end
+> on synthetic data. On real data there is one backtest so far, on
+> [cholera](#first-result-on-real-data-cholera-63-health-zones-drc), and none yet
+> on malaria for 0.4. This is not a scientific validation. Run a CHAP backtest on
+> your own data, for each disease, and have it reviewed by an epidemiologist
+> before using the forecasts for decisions.
 
 ## Contents
 
@@ -150,7 +151,9 @@ interval score penalises; this model's intervals are much narrower but still
 somewhat too wide (0.88 and 0.75 against 0.80 and 0.50). One dataset and 7
 evaluated weeks (about 1,300 forecasts) are a first signal, not a general
 proof; the EWARS template is the deprecated MLproject version, in one
-configuration. To test the difference forecast by forecast, run
+configuration. It also ignored the dataset's polygons, while this model used
+them for its neighbour features, so part of the gap may come from that extra
+information. To test the difference forecast by forecast, run
 `deploy/compare_backtests.py` (paired CRPS and MAE, zone bootstrap confidence
 intervals, sign test over zones) on the two backtest ids.
 
@@ -173,8 +176,10 @@ the source lines, are in [docs/compatibility-matrix.md](docs/compatibility-matri
 
 ## Data contract
 
-CHAP sends these columns; the service validates them before training and
-prediction, and rejects the request with a clear message otherwise.
+CHAP sends these columns. The service checks their values before training and
+prediction, and rejects invalid ones with a clear message. It does not yet
+reject a request in which the `rainfall`, `mean_temperature` or `population`
+column is missing: it trains without those features, so check your dataset.
 
 | Column             | Required | Rule                                                         |
 | ------------------ | -------- | ------------------------------------------------------------ |
@@ -475,10 +480,11 @@ The service must keep pinging CHAP every few seconds; if it disappears from
   service wrote itself are ever loaded, and the embedded models are checked
   against their SHA-256 before use.
 
-The DRC production runbook (pre-checks, gradual acceptance at 10, 100 and 514
-zones, backup and rollback commands) is in
-[docs/PRODUCTION_DEPLOYMENT.md](docs/PRODUCTION_DEPLOYMENT.md) and
-[docs/OPERATIONS.md](docs/OPERATIONS.md) (in French).
+For a production server, follow
+[docs/PRODUCTION_DEPLOYMENT.md](docs/PRODUCTION_DEPLOYMENT.md) (pre-checks,
+installation, scaling up from 10 zones to all of them, rollback) and
+[docs/OPERATIONS.md](docs/OPERATIONS.md) (monitoring, backup and restore,
+incidents, security).
 
 ## Develop and release
 
@@ -494,7 +500,9 @@ src/chap_disease_forecasting/
   chapkit_adapter/   the only module that imports chapkit
 main.py              ASGI entry point (uvicorn main:app)
 marketplace/         marketplace registry and entry read by chap-admin
-deploy/              container start script, healthcheck, env example, pin_release.py
+deploy/              container start script, healthcheck, env example, pin_release.py,
+                     compare_backtests.py
+docs/                model evaluation, compatibility, deployment, operations
 tests/               unit/, contracts/, integration/, performance/
 ```
 
@@ -539,14 +547,18 @@ after which `chap-admin install chap_disease_forecasting` works without
   and CRPS in CHAP's backtest before relying on intervals.
 - Neighbours are the nearest zones by centroid distance; links along rivers or
   roads between distant zones are not modelled.
-- Weeks must be contiguous per location in the history sent by CHAP.
+- Samples are drawn independently for each week and location. Do not add them up
+  to get the uncertainty of a multi-week or provincial total: the range would be
+  too narrow.
+- Weeks must be contiguous per location in the history sent by CHAP, and every
+  location must end on the same week: if one stops earlier, the whole prediction
+  fails.
 - Locations not present in the training history cannot be forecast.
 - 0.3 ran on a live CHAP 2.4.0 with the Modeling App on 519 health zones;
   0.4 has run there on 63 cholera zones so far.
 
 See [docs/MODEL_IMPROVEMENTS.md](docs/MODEL_IMPROVEMENTS.md) for the research,
-evaluation and roadmap, and [docs/IMPLEMENTATION_REPORT.md](docs/IMPLEMENTATION_REPORT.md)
-for the verification record.
+evaluation and roadmap.
 
 ## License
 
