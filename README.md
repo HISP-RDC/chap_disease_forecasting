@@ -20,12 +20,12 @@ It was built for health-zone level surveillance in the DRC (514 zones), but
 nothing in it is country-specific: any CHAP deployment with weekly case data,
 rainfall, temperature and population can use it.
 
-> **Status: `0.4.2`, assessed status orange.** The software is tested end to end
-> on synthetic data. On real data there is one backtest so far, on
-> [cholera](#first-result-on-real-data-cholera-63-health-zones-drc), and none yet
-> on malaria for 0.4. This is not a scientific validation. Run a CHAP backtest on
-> your own data, for each disease, and have it reviewed by an epidemiologist
-> before using the forecasts for decisions.
+> **Status: `0.4.3`, assessed status orange.** The software is tested end to end
+> on synthetic data. The only result published here on real data is one backtest
+> on [cholera](#first-result-on-real-data-cholera-63-health-zones-drc). This is
+> not a scientific validation. Run a CHAP backtest on your own data, for each
+> disease, and have it reviewed by an epidemiologist before using the forecasts
+> for decisions.
 
 ## Contents
 

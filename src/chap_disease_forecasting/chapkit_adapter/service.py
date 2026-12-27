@@ -71,7 +71,7 @@ log = structlog.get_logger()
 
 SERVICE_ID = "chap-disease-forecasting"
 REPOSITORY_URL = HttpUrl("https://github.com/HISP-RDC/chap_disease_forecasting")
-MODEL_VERSION = "0.4.2"
+MODEL_VERSION = "0.4.3"
 # 3: neighbour graph and log-scale residual pools in the training descriptor.
 DESCRIPTOR_VERSION = 3
 SUPPORTED_ENGINES = ("xgboost", "lightgbm")
