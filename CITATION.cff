@@ -10,7 +10,7 @@ authors:
   - given-names: Ebed Meleck
     family-names: Makoso
   - name: HISP RDC Engineering Team
-version: 0.4.2
+version: 0.4.3
 date-released: "2026-12-27"
 license: AGPL-3.0-or-later
 repository-code: https://github.com/HISP-RDC/chap_disease_forecasting

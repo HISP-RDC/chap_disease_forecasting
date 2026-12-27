@@ -6,17 +6,28 @@ Notable changes to the service, newest first. The format follows
 A new version is needed for every change to the model, because CHAP refuses a
 different commit under a version it already knows.
 
-## Unreleased
+## 0.4.3 - 2026-12-27
 
-- Add the contribution guide, security policy, code of conduct, changelog and
-  citation file.
-- CI no longer runs on tags, so tagging a release cannot replace its published
-  image.
+Forecasts are identical to 0.4.2, and models trained with 0.4.0 to 0.4.2 still
+predict.
+
+### Added
+
+- Contribution guide, security policy, code of conduct, changelog and citation
+  file.
+
+### Changed
+
+- CHAP shows Ebed Meleck Makoso as author and the HISP RDC Engineering Team as
+  organisation. The citation file, the package metadata, the README and the
+  marketplace entry say the same, and the copyright line names the author.
+
+### Fixed
+
 - `deploy/compare_backtests.py` works against CHAP 2.4.0: it reads the forecasts
   from the endpoint that returns them, and numbers horizons from 1.
-- Name Ebed Meleck Makoso as author, with the HISP RDC Engineering Team, in the
-  citation file, the package metadata, the README, the marketplace entry and the
-  service information that CHAP displays. The copyright line names the author.
+- CI no longer runs on tags, so tagging a release cannot replace its published
+  image.
 
 ## 0.4.2 - 2026-12-27
 
