@@ -3,10 +3,10 @@ name: CI
 on:
   pull_request:
   push:
+    # Not on tags: a release tag points at a commit already built from main, and a
+    # second build would replace the sha-<commit> image that chap-admin installs.
     branches:
       - main
-    tags:
-      - "v*"
   workflow_dispatch:
 
 concurrency:
@@ -98,7 +98,6 @@ jobs:
           tags: |
             type=sha,prefix=sha-
             type=sha,format=long,prefix=sha-
-            type=ref,event=tag
           # GitHub's license detection reports "AGPL-3.0"; keep the exact SPDX id.
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
