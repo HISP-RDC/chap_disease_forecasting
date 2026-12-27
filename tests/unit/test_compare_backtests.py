@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import random
+import urllib.error
+import urllib.parse
+from email.message import Message
 from pathlib import Path
 from typing import Any
 
@@ -23,20 +26,22 @@ def _module() -> Any:
     return module
 
 
-def _backtest(spread: float, bias: float, truth: dict[tuple[str, str], float]) -> dict[str, Any]:
+def _backtest(
+    spread: float, bias: float, truth: dict[tuple[str, str], float]
+) -> list[dict[str, Any]]:
+    """Rows as CHAP's evaluation-entry returns them; the split is the first forecast week."""
     rng = random.Random(int(spread * 10 + bias))  # noqa: S311
-    forecasts = []
-    for (zone, period), value in truth.items():
-        centre = value + bias
-        forecasts.append(
-            {
-                "orgUnit": zone,
-                "period": period,
-                "lastSeenPeriod": "2026W30",
-                "values": [max(0.0, rng.gauss(centre, spread)) for _ in range(100)],
-            }
-        )
-    return {"modelId": f"model-{spread}", "forecasts": forecasts}
+    return [
+        {
+            "orgUnit": zone,
+            "period": period,
+            "splitPeriod": "2026W31",
+            "quantile": quantile,
+            "value": max(0.0, rng.gauss(value + bias, spread)),
+        }
+        for (zone, period), value in truth.items()
+        for quantile in range(100)
+    ]
 
 
 def _truth() -> dict[tuple[str, str], float]:
@@ -87,6 +92,48 @@ def test_equivalent_backtests_are_not_declared_different() -> None:
         {"data": [{"ou": z, "pe": p, "value": v} for (z, p), v in truth.items()]}
     )
     first = module.forecasts_by_key(_backtest(5.0, 0.0, truth))
-    second = module.forecasts_by_key(_backtest(5.0, 0.0, truth) | {"modelId": "copy"})
+    second = module.forecasts_by_key(_backtest(5.0, 0.0, truth))
     low, high = module.compare(first, second, observed, resamples=300)["crps_ratio_ci95"]
     assert low <= 1.0 <= high
+
+
+def test_forecasts_are_read_split_by_split_from_the_quantile_endpoint(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _module()
+    truth = _truth()
+    calls: list[str] = []
+
+    def fake_get(url: str, token: str | None) -> Any:
+        assert token == "secret"  # noqa: S105
+        calls.append(url)
+        parts = urllib.parse.urlsplit(url)
+        if parts.path.endswith("/info"):
+            return {"modelId": parts.path.split("/")[-2], "splitPeriods": ["2026W32", "2026W31"]}
+        if parts.path == "/v1/analytics/evaluation-entry":
+            query = urllib.parse.parse_qs(parts.query)
+            assert len(query["quantiles"]) == 100
+            good = query["backtestId"] == ["71"]
+            rows = _backtest(2.0 if good else 15.0, 0.0 if good else 8.0, truth)
+            return rows if query["splitPeriod"] == ["2026W31"] else []
+        assert parts.path.startswith("/v1/analytics/actual-cases/")
+        return {"data": [{"ou": z, "pe": p, "value": v} for (z, p), v in truth.items()]}
+
+    monkeypatch.setattr(module, "_get", fake_get)
+    monkeypatch.setenv("CHAP_API_TOKEN", "secret")
+    assert module.main(["71", "72"]) == 0
+    assert "matched forecasts: 90 in 30 zones" in capsys.readouterr().out
+    assert not any(url.endswith("/full") for url in calls)  # /full carries no forecast
+
+
+def test_a_refused_request_is_explained(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _module()
+
+    def refuse(url: str, token: str | None) -> Any:
+        raise urllib.error.HTTPError(url, 401, "Unauthorized", Message(), None)
+
+    monkeypatch.setattr(module, "_get", refuse)
+    assert module.main(["71", "72"]) == 1
+    assert "CHAP_API_TOKEN" in capsys.readouterr().err
