@@ -20,7 +20,7 @@ It was built for health-zone level surveillance in the DRC (514 zones), but
 nothing in it is country-specific: any CHAP deployment with weekly case data,
 rainfall, temperature and population can use it.
 
-> **Status: `0.4.1`, assessed status orange.** The software is tested end to end
+> **Status: `0.4.2`, assessed status orange.** The software is tested end to end
 > on synthetic data. On real data there is one backtest so far, on
 > [cholera](#first-result-on-real-data-cholera-63-health-zones-drc), and none yet
 > on malaria for 0.4. This is not a scientific validation. Run a CHAP backtest on
@@ -176,10 +176,10 @@ the source lines, are in [docs/compatibility-matrix.md](docs/compatibility-matri
 
 ## Data contract
 
-CHAP sends these columns. The service checks their values before training and
-prediction, and rejects invalid ones with a clear message. It does not yet
-reject a request in which the `rainfall`, `mean_temperature` or `population`
-column is missing: it trains without those features, so check your dataset.
+CHAP sends these columns. The service checks them before training and
+prediction, and rejects a missing required column or an invalid value with a
+clear message. A required column that is present but completely empty is
+accepted and logged as a warning: the model then learns nothing from it.
 
 | Column             | Required | Rule                                                         |
 | ------------------ | -------- | ------------------------------------------------------------ |
@@ -220,7 +220,7 @@ in the Modeling App.
 | `spatial_neighbours`            | `5`        | nearest neighbours per zone for the neighbour features; `0` disables     |
 | `uncertainty_scale`             | `log1p`    | `log1p` (range scales with the level) or `additive` (0.3 behaviour)      |
 | `n_estimators`                  | `120`      | trees per horizon (10 to 1000)                                           |
-| `n_threads`                     | `1`        | threads per engine (1 to 12)                                             |
+| `n_threads`                     | `0`        | threads per engine (1 to 12); `0` follows the container's `OMP_NUM_THREADS`, or 1 if it is not set |
 | `random_seed`                   | `20261025` | seed for engines and sampling                                            |
 | `selection_backtest_splits`     | `3`        | rolling-origin splits for selection and residuals (2 to 7)               |
 | `selection_min_train_weeks`     | `104`      | minimum training weeks before the first backtest split                   |
@@ -465,7 +465,9 @@ The service must keep pinging CHAP every few seconds; if it disappears from
   | `auto`        | 85 s  | 4.1 s   | 543 MiB  | 2.8 MiB         |
   | `auto`, 12 wk | 191 s | 5.1 s   | 556 MiB  | 10.9 MiB        |
 
-  The 0.4 features cost 3 to 15 % more training time than 0.3.
+  The 0.4 features cost 3 to 15 % more training time than 0.3. The table was
+  measured with 0.4.0. Version 0.4.2 checks the data faster: on the same data,
+  `xgboost` trains in 21 s and predicts in 0.6 s.
 
   A CHAP backtest repeats train and predict once per split. Re-measure on your
   server with `chap-disease-benchmark --through-service` and set limits from
@@ -550,9 +552,9 @@ after which `chap-admin install chap_disease_forecasting` works without
 - Samples are drawn independently for each week and location. Do not add them up
   to get the uncertainty of a multi-week or provincial total: the range would be
   too narrow.
-- Weeks must be contiguous per location in the history sent by CHAP, and every
-  location must end on the same week: if one stops earlier, the whole prediction
-  fails.
+- Weeks must be contiguous per location in the history sent by CHAP. A location
+  may end earlier than the others: its absent last weeks count as missing, never
+  as zero, and its forecasts are less reliable the longer it has been silent.
 - Locations not present in the training history cannot be forecast.
 - 0.3 ran on a live CHAP 2.4.0 with the Modeling App on 519 health zones;
   0.4 has run there on 63 cholera zones so far.

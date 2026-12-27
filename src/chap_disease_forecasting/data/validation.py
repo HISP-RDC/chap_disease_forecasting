@@ -19,6 +19,8 @@ NUMERIC_COLUMNS = (
     "population",
     "completeness",
 )
+# Known for a location whatever the week, unlike cases and climate.
+STATIC_COLUMNS = ("population", "parent")
 
 
 class DataValidationError(ValueError):
@@ -33,6 +35,8 @@ class DataValidationError(ValueError):
 class ValidationConfig:
     """Controls validation without silently modifying observations."""
 
+    # Columns that must exist, besides the ones every history needs.
+    required_covariates: tuple[str, ...] = ()
     require_contiguous_weeks: bool = True
     allow_missing_cases: bool = True
     require_population: bool = False
@@ -40,19 +44,34 @@ class ValidationConfig:
     allow_unknown_locations: bool = True
 
 
+def _normalize_periods(values: pd.Series) -> tuple[pd.DatetimeIndex, int]:
+    """Normalize each distinct label once and count the invalid or missing rows.
+
+    A national history repeats about 200 weeks for every location, and it is
+    validated again at each training and backtest step.
+    """
+
+    codes, labels = pd.factorize(values)
+    normalized: list[Any] = []
+    for label in labels:
+        try:
+            normalized.append(normalize_week(label))
+        except ValueError:
+            normalized.append(pd.NaT)
+    # Missing values have code -1, which selects this last entry.
+    periods = pd.DatetimeIndex([*normalized, pd.NaT])[codes]
+    return periods, int(np.count_nonzero(periods.isna()))
+
+
 def _missing_week_messages(frame: pd.DataFrame) -> list[str]:
-    messages: list[str] = []
-    for location, group in frame.groupby("location", sort=False, observed=True):
-        periods = pd.to_datetime(group["time_period"]).sort_values()
-        if len(periods) < 2:
-            continue
-        deltas = periods.diff().dropna().dt.days
-        invalid = deltas[deltas != 7]
-        if not invalid.empty:
-            messages.append(
-                f"location {location!r} has {len(invalid)} non-contiguous weekly interval(s)"
-            )
-    return messages
+    ordered = frame[["location", "time_period"]].sort_values("time_period", kind="stable")
+    deltas = ordered.groupby("location", sort=False, observed=True)["time_period"].diff().dt.days
+    broken = ordered.loc[deltas.notna() & deltas.ne(7), "location"].value_counts()
+    return [
+        f"location {location!r} has {int(broken[location])} non-contiguous weekly interval(s)"
+        for location in frame["location"].dropna().unique()
+        if location in broken.index
+    ]
 
 
 def validate_history(
@@ -69,7 +88,8 @@ def validate_history(
     config = config or ValidationConfig()
     if not isinstance(data, pd.DataFrame):
         raise TypeError("data must be a pandas DataFrame")
-    missing_columns = [name for name in REQUIRED_COLUMNS if name not in data.columns]
+    required = dict.fromkeys((*REQUIRED_COLUMNS, *config.required_covariates))
+    missing_columns = [name for name in required if name not in data.columns]
     if missing_columns:
         raise DataValidationError([f"missing required column(s): {', '.join(missing_columns)}"])
 
@@ -83,15 +103,7 @@ def validate_history(
         messages.append(f"location is missing in {int(location_missing.sum())} row(s)")
     frame["location"] = frame["location"].astype("string")
 
-    normalized_periods: list[Any] = []
-    invalid_periods = 0
-    for value in frame["time_period"]:
-        try:
-            normalized_periods.append(normalize_week(value))
-        except ValueError:
-            normalized_periods.append(pd.NaT)
-            invalid_periods += 1
-    frame["time_period"] = pd.to_datetime(normalized_periods)
+    frame["time_period"], invalid_periods = _normalize_periods(frame["time_period"])
     if invalid_periods:
         messages.append(f"time_period is invalid or missing in {invalid_periods} row(s)")
 
@@ -103,8 +115,7 @@ def validate_history(
         newly_missing = original_not_missing & frame[column].isna()
         if newly_missing.any():
             messages.append(f"{column} is non-numeric in {int(newly_missing.sum())} row(s)")
-        finite = frame[column].dropna().map(np.isfinite)
-        if not finite.all():
+        if np.isinf(frame[column].to_numpy(dtype=float, na_value=np.nan)).any():
             messages.append(f"{column} contains non-finite value(s)")
 
     if not config.allow_missing_cases and frame["disease_cases"].isna().any():
@@ -139,3 +150,49 @@ def validate_history(
         raise DataValidationError(messages)
 
     return frame.sort_values(["location", "time_period"], kind="stable").reset_index(drop=True)
+
+
+def pad_to_common_end(history: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, int]]:
+    """Extend locations that stop reporting early to the last week of the dataset.
+
+    Every forecast starts after the last week of the dataset, so a location that
+    is a week late would otherwise have no forecast for the last requested week.
+    Added weeks have missing cases and climate, never zeros; only ``population``
+    and ``parent``, which do not depend on the week, are carried forward.
+    ``history`` must come from :func:`validate_history`. Returns the history and
+    the number of weeks added per late location.
+    """
+
+    last = history.groupby("location", sort=False, observed=True).tail(1)
+    end = history["time_period"].max()
+    late = last.loc[last["time_period"] < end]
+    if late.empty:
+        return history, {}
+    static = [name for name in STATIC_COLUMNS if name in history.columns]
+    added: list[pd.DataFrame] = []
+    weeks_added: dict[str, int] = {}
+    for _, row in late.iterrows():
+        weeks = pd.date_range(row["time_period"] + pd.Timedelta(weeks=1), end, freq="7D")
+        weeks_added[str(row["location"])] = len(weeks)
+        added.append(
+            pd.DataFrame(
+                {
+                    "time_period": weeks,
+                    "location": row["location"],
+                    **{name: row[name] for name in static},
+                }
+            )
+        )
+    padding = pd.concat(added, ignore_index=True).reindex(columns=history.columns)
+    padding = padding.astype(
+        {
+            name: dtype
+            for name, dtype in history.dtypes.items()
+            if name in ("location", "time_period") or pd.api.types.is_float_dtype(dtype)
+        }
+    )
+    padded = pd.concat([history, padding], ignore_index=True)
+    return (
+        padded.sort_values(["location", "time_period"], kind="stable", ignore_index=True),
+        weeks_added,
+    )

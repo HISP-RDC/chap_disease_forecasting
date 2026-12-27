@@ -12,11 +12,14 @@ from geojson_pydantic import FeatureCollection
 
 from chap_disease_forecasting.chapkit_adapter.service import (
     DiseaseModelConfig,
+    _thread_count,
     create_app,
     on_predict,
     on_train,
+    on_validate_predict,
+    on_validate_train,
 )
-from chap_disease_forecasting.data import add_iso_weeks
+from chap_disease_forecasting.data import DataValidationError, add_iso_weeks
 from chap_disease_forecasting.synthetic import (
     SyntheticConfig,
     generate_synthetic_history,
@@ -270,3 +273,84 @@ async def test_case_free_zones_yield_no_quantile_dhis2_would_reject(engine):
     quantiles = np.quantile(samples, [0.1, 0.25, 0.5, 0.75, 0.9], axis=1)
     assert not ((quantiles > 0) & (quantiles < 1e-6)).any()
     assert not ((samples > 0) & (samples < 0.01)).any()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("column", ["rainfall", "mean_temperature", "population"])
+async def test_missing_required_column_is_rejected_before_training(column):
+    config = _small_config("xgboost")
+    history = _small_history()
+    incomplete = DataFrame.from_pandas(history.drop(columns=[column]))
+
+    with pytest.raises(DataValidationError, match=f"missing required column.*{column}"):
+        await on_train(config, incomplete)
+    diagnostics = await on_validate_train(config, incomplete)
+    assert [item.code for item in diagnostics] == ["invalid_weekly_history"]
+
+    descriptor = await on_train(config, DataFrame.from_pandas(history))
+    with pytest.raises(DataValidationError, match=f"missing required column.*{column}"):
+        await on_predict(
+            config, descriptor, incomplete, DataFrame.from_pandas(_future_from(history))
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("engine", ["xgboost", "lightgbm"])
+async def test_one_late_location_does_not_fail_the_whole_prediction(engine):
+    # Before 0.4.2 one location ending a week early failed every location with
+    # "no forecast produced for future rows".
+    history = _small_history(n_locations=6)
+    future = _future_from(history)
+    late = sorted(history["location"].unique())[0]
+    last_weeks = sorted(history["time_period"].unique())[-2:]
+    history = history[~(history["location"].eq(late) & history["time_period"].isin(last_weeks))]
+    config = _small_config(engine)
+
+    descriptor = await on_train(config, DataFrame.from_pandas(history))
+    output = (
+        await on_predict(
+            config, descriptor, DataFrame.from_pandas(history), DataFrame.from_pandas(future)
+        )
+    ).to_pandas()
+
+    assert len(output) == len(future) == 18
+    samples = output[[column for column in output if column.startswith("sample_")]]
+    assert samples.shape[1] == 10
+    assert np.isfinite(samples.to_numpy(dtype=float)).all()
+    codes = [
+        item.code
+        for item in (
+            await on_validate_train(config, DataFrame.from_pandas(history))
+            + await on_validate_predict(
+                config, DataFrame.from_pandas(history), DataFrame.from_pandas(future)
+            )
+        )
+    ]
+    assert codes.count("late_location_history") == 2
+
+
+@pytest.mark.asyncio
+async def test_covariate_without_any_value_is_reported():
+    history = _small_history().assign(rainfall=np.nan)
+    diagnostics = await on_validate_train(_small_config("xgboost"), DataFrame.from_pandas(history))
+    assert "required_covariate_empty" in [item.code for item in diagnostics]
+
+
+@pytest.mark.parametrize(
+    ("configured", "granted", "expected"),
+    [(0, "4", 4), (0, "4,2", 4), (0, None, 1), (0, "auto", 1), (0, "64", 12), (2, "4", 2)],
+)
+def test_threads_follow_the_container_unless_configured(monkeypatch, configured, granted, expected):
+    monkeypatch.delenv("OMP_NUM_THREADS", raising=False)
+    if granted is not None:
+        monkeypatch.setenv("OMP_NUM_THREADS", granted)
+    assert _thread_count(DiseaseModelConfig(n_threads=configured)) == expected
+
+
+def test_configuration_schema_does_not_depend_on_the_environment(monkeypatch):
+    # CHAP stores the schema with the template: it must be the same everywhere.
+    schemas = []
+    for granted in ("1", "8"):
+        monkeypatch.setenv("OMP_NUM_THREADS", granted)
+        schemas.append(DiseaseModelConfig.model_json_schema())
+    assert schemas[0] == schemas[1]

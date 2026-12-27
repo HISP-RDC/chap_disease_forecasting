@@ -183,9 +183,11 @@ Timing references:
 - A complete CHAP backtest: version 0.3 took 13 min 24 s for 519 zones and 196
   weeks, with 7 splits, horizon 3 and Best of both, on a live CHAP 2.4.0.
 
-A CPU limit alone does not make training faster. Each engine uses the
-`n_threads` option of the configured model, which is 1 by default. To use more
-cores, create a configuration with a higher `n_threads`, up to the CPU limit.
+A CPU limit alone does not make training faster. Each engine uses the number of
+threads in the container's `OMP_NUM_THREADS`, or one thread if it is not set, so
+keep that variable equal to the CPU limit. The `n_threads` option of a
+configured model overrides it. The number of threads used appears in the
+`disease_models_trained` log event.
 
 To measure on your own server, run this while the service is idle, because it
 shares the service's CPU and memory:

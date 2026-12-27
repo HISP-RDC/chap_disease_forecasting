@@ -8,6 +8,7 @@ from chap_disease_forecasting.data import (
     ValidationConfig,
     add_iso_weeks,
     normalize_week,
+    pad_to_common_end,
     validate_history,
 )
 
@@ -71,3 +72,58 @@ def test_unknown_location_policy_is_explicit() -> None:
                 allow_unknown_locations=False,
             ),
         )
+
+
+def test_validation_rejects_missing_required_covariates() -> None:
+    frame = _history().drop(columns=["rainfall", "population"])
+    validate_history(frame)  # optional for the library, required by the service
+    with pytest.raises(DataValidationError, match="rainfall, population"):
+        validate_history(
+            frame,
+            ValidationConfig(required_covariates=("rainfall", "mean_temperature", "population")),
+        )
+
+
+def test_validation_counts_every_row_with_an_invalid_period() -> None:
+    frame = pd.concat([_history()] * 2, ignore_index=True)
+    frame["location"] = ["A", "A", "B", "B"]
+    frame["time_period"] = ["not a week", "2021-W01", "not a week", None]
+    with pytest.raises(DataValidationError, match=r"invalid or missing in 3 row\(s\)"):
+        validate_history(frame)
+
+
+def test_late_location_is_padded_with_missing_values_never_zeros() -> None:
+    weeks = ["2020-W52", "2020-W53", "2021-W01", "2021-W02"]
+    frame = pd.DataFrame(
+        {
+            "time_period": [*weeks, *weeks[:2]],
+            "location": ["A"] * 4 + ["B"] * 2,
+            "disease_cases": [1, 2, 3, 4, 5, 6],
+            "rainfall": [10.0] * 6,
+            "mean_temperature": [22.0] * 6,
+            "population": [1000] * 4 + [500] * 2,
+            "parent": ["P1"] * 4 + ["P2"] * 2,
+        }
+    )
+    history = validate_history(frame)
+    padded, weeks_added = pad_to_common_end(history)
+
+    assert weeks_added == {"B": 2}
+    validate_history(padded)  # still contiguous, without duplicates
+    added = padded.loc[padded["location"].eq("B")].tail(2)
+    assert added["time_period"].tolist() == [
+        pd.Timestamp("2021-01-04"),
+        pd.Timestamp("2021-01-11"),
+    ]
+    assert added[["disease_cases", "rainfall", "mean_temperature"]].isna().all().all()
+    assert added["population"].tolist() == [500, 500]
+    assert added["parent"].tolist() == ["P2", "P2"]
+    observed = padded.dropna(subset=["disease_cases"]).reset_index(drop=True)
+    pd.testing.assert_frame_equal(observed, history, check_dtype=False)
+
+
+def test_locations_that_end_together_are_left_untouched() -> None:
+    history = validate_history(_history())
+    padded, weeks_added = pad_to_common_end(history)
+    assert weeks_added == {}
+    assert padded is history

@@ -20,6 +20,8 @@ not publish a port to collect it. Follow these structured log events:
 | Event | Meaning |
 |---|---|
 | `disease_models_trained` | engines trained, selected model, whether uncertainty is available |
+| `late_locations_padded` | some locations end before the last week of the dataset; their absent weeks count as missing |
+| `required_covariates_empty` | rainfall, temperature or population has no value at all in the dataset |
 | `model_backtest_failed`, `model_training_failed` | no evidence for an engine, or the engine is unavailable |
 | `uncertainty_unavailable` | too few errors: the forecast has a single sample |
 | `disease_predictions_created` | requested and selected model, `used_fallback` and its reason |

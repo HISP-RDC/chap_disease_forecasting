@@ -82,7 +82,8 @@ Core converts `time_period` to text and `NaN` to `null`
 ```
 
 - **Covariates.** The service declares `rainfall`, `mean_temperature` and
-  `population` as required, and accepts no additional ones.
+  `population` as required, rejects a request without one of them, and accepts no
+  additional ones.
 - **Polygons.** `geo` is an optional FeatureCollection. The service declares
   `requires_geo=False` and uses polygons for its neighbour features when CHAP
   sends them.
