@@ -173,6 +173,19 @@ def test_pin_release_produces_a_pin_chap_admin_accepts(tmp_path) -> None:
         pin_release.pin(target, COMMIT, MODEL_VERSION)
 
 
-def test_service_version_matches_the_package_version() -> None:
+def test_every_file_states_the_same_version() -> None:
     with (ROOT / "pyproject.toml").open("rb") as stream:
         assert tomllib.load(stream)["project"]["version"] == MODEL_VERSION
+    citation = yaml.safe_load((ROOT / "CITATION.cff").read_text(encoding="utf-8"))
+    assert citation["version"] == MODEL_VERSION
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    dated = re.findall(r"^## (\d+\.\d+\.\d+) - (\d{4}-\d{2}-\d{2})$", changelog, re.MULTILINE)
+    assert dated[0] == (MODEL_VERSION, citation["date-released"])
+
+
+def test_release_tags_do_not_rebuild_the_pinned_image() -> None:
+    # The build publishes sha-<commit>: running it again for a tag would replace
+    # the image that the marketplace entry pins.
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8"))
+    triggers = workflow[True]  # YAML 1.1 reads the key "on" as a boolean
+    assert triggers["push"] == {"branches": ["main"]}

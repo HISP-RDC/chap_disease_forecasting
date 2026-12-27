@@ -40,6 +40,7 @@ rainfall, temperature and population can use it.
 - [Operate it](#operate-it)
 - [Develop and release](#develop-and-release)
 - [Limitations](#limitations)
+- [Contribute and cite](#contribute-and-cite)
 - [License](#license)
 
 ## Diseases
@@ -518,9 +519,10 @@ uv run pytest -q
 
 Release flow:
 
-1. Bump `version` in `pyproject.toml` and `MODEL_VERSION` in
-   `chapkit_adapter/service.py` (a test keeps them equal). CHAP refuses a new
-   commit under an already registered version.
+1. Set the new version in `pyproject.toml`, `CITATION.cff` and `MODEL_VERSION` in
+   `chapkit_adapter/service.py`, and give it a dated section in `CHANGELOG.md` (a
+   test keeps the four consistent). Run `uv lock`. CHAP refuses a new commit
+   under an already registered version.
 2. Merge to `main`. CI runs the gates and a dependency audit, builds the
    `linux/amd64` image, smoke-tests it without network, and publishes
    `sha-<7 chars>` and `sha-<40 chars>` tags with SBOM and provenance.
@@ -535,6 +537,11 @@ Release flow:
    `marketplace/models/chap_disease_forecasting.yaml` (the image path must be
    lowercase) and `REPOSITORY_URL` in `chapkit_adapter/service.py`; a test
    keeps the two consistent.
+5. Tag the pinned commit and publish its changelog section as a GitHub release:
+
+   ```bash
+   gh release create v<version> --target <40-char commit sha> --title v<version> --notes-file <file>
+   ```
 
 Once the model has been validated on real data, the same entry can be proposed
 to the official [CHAP model marketplace](https://github.com/dhis2-chap/model-marketplace),
@@ -561,6 +568,16 @@ after which `chap-admin install chap_disease_forecasting` works without
 
 See [docs/MODEL_IMPROVEMENTS.md](docs/MODEL_IMPROVEMENTS.md) for the research,
 evaluation and roadmap.
+
+## Contribute and cite
+
+- [CONTRIBUTING.md](CONTRIBUTING.md): report a problem, set up, propose a change.
+  Never post surveillance data in an issue or a pull request.
+- [SECURITY.md](SECURITY.md): report a vulnerability privately.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): expected behaviour.
+- [CHANGELOG.md](CHANGELOG.md): what changed in each version.
+- [CITATION.cff](CITATION.cff): how to cite the software. GitHub shows it under
+  "Cite this repository".
 
 ## License
 
