@@ -88,10 +88,10 @@ except coverage (targets 0.80 and 0.50).
 | Variant | MAE | CRPS | Coverage 80 % | Coverage 50 % | Interval score 80 % |
 |---|---|---|---|---|---|
 | 0.3 model | 4.751 | 3.472 | 0.776 | 0.483 | 23.57 |
-| + log-scale uncertainty | 4.751 | 3.429 | 0.787 | 0.463 | 22.15 |
+| + log-scale uncertainty | 4.751 | 3.429 | 0.787 | 0.463 | **22.15** |
 | + dynamics and climate | 4.739 | 3.436 | 0.792 | 0.466 | 22.37 |
 | + neighbours | 4.740 | 3.421 | 0.793 | 0.471 | 22.19 |
-| + Tweedie (0.4) | **4.701** | **3.408** | 0.796 | 0.471 | **22.24** |
+| + Tweedie (0.4) | **4.701** | **3.408** | 0.796 | 0.471 | 22.24 |
 
 **Second seed (4242), 0.3 against 0.4**
 
@@ -106,8 +106,10 @@ Reading:
   score, without changing the point forecast.
 - Neighbours help where spread exists (cholera-like) and do no harm where it
   does not (malaria-like zones are independent by construction).
-- Tweedie improved MAE and interval score in all four runs and CRPS in three of
-  four (cholera seed 4242: 0.856 against 0.839 with Poisson), hence the default.
+- Tweedie improved MAE in all four runs (two diseases, two seeds), hence the
+  default. It improved the interval score in three of four (not for malaria,
+  seed 20261025: 22.24 against 22.19 with Poisson) and CRPS in three of four (not
+  for cholera, seed 4242: 0.856 against 0.839).
 - Gains are larger for cholera, whose zeros, peaks and spread the 0.3 model did
   not represent.
 
@@ -118,7 +120,7 @@ uv run chap-disease-compare --disease cholera --zones 100 --weeks 196
 uv run chap-disease-compare --disease malaria --zones 100 --weeks 196
 ```
 
-## 4b. First result on real data (cholera, 63 zones)
+## 5. First result on real data (cholera, 63 zones)
 
 Same 63 zones, same 7 splits (2026-W32 to W38), horizon 3, metrics computed by
 CHAP. 0.4.0 Best of both (LightGBM selected) against the EWARS template:
@@ -129,25 +131,32 @@ intervals of this model are too wide by about 8 points at 80 % and 25 points
 at 50 %: the case for roadmap item 3 (recalibration). Paired, forecast-level
 evidence: `deploy/compare_backtests.py <this model's backtest> <reference>`.
 
-## 5. Limits
+The EWARS template ignored the dataset's polygons, while this model used them
+for its neighbour features, so part of the gap may come from that extra
+information.
 
-- Synthetic data only. The decisive test is a CHAP backtest (7 splits, horizon
-  3) on real malaria and real cholera data, compared with the 0.3 model and the
-  current reference models.
+## 6. Limits
+
+- The variants above were compared on synthetic data only, and the real-data
+  evidence is one cholera backtest. The decisive test is a set of CHAP backtests
+  (7 splits, horizon 3) on real malaria and cholera data, compared with the 0.3
+  model, a naive model and the current reference models.
 - Intervals are better shaped but still empirical, not calibrated; check
   coverage per province in CHAP.
+- Samples are drawn independently for each week and location, so their sums
+  (several weeks, or a province) have ranges that are too narrow.
 - Neighbours come from centroid distance; zones linked by rivers or roads but
   far apart are not neighbours.
 - A dataset without polygons gets no neighbour features; everything else still
   works.
 
-## 6. Roadmap
+## 7. Roadmap
 
 Ordered by expected value for DRC surveillance.
 
 1. **Real-data validation per disease.** CHAP backtests for malaria and cholera
-   at 10, 100 and 519 zones; per-province coverage; comparison with 0.3 and
-   reference models; decision on `assessed_status`.
+   at 10, 100 and 519 zones; per-province coverage; comparison with 0.3, a naive
+   model and reference models; decision on `assessed_status`.
 2. **Outbreak alert probabilities.** From the samples, the probability that
    next week's cases exceed an epidemic threshold per zone, for CHAP's alert
    policies (present in Core 2.4.0). Most useful for cholera.

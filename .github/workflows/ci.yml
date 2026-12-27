@@ -54,7 +54,11 @@ jobs:
       - name: Audit the locked Python dependency graph
         run: |
           uv export --frozen --no-dev --no-emit-project --format requirements-txt --output-file requirements-audit.txt
-          uv run pip-audit --require-hashes --disable-pip -r requirements-audit.txt
+          # CVE-2026-92786 (LightGBM <= 4.7.0, no fixed release yet): a crafted text
+          # model can write out of bounds during SHAP prediction. This service never
+          # computes SHAP values and loads only models it trained itself, checked
+          # against their SHA-256. Remove the exception once a fixed LightGBM is out.
+          uv run pip-audit --require-hashes --disable-pip --ignore-vuln CVE-2026-92786 -r requirements-audit.txt
 
       - name: Upload test evidence
         if: always()
