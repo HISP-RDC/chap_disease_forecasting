@@ -11,7 +11,7 @@
 # CHAP runs from the GHCR images).
 services:
   chap-disease-forecasting:
-    image: "${DISEASE_FORECASTING_IMAGE:?set to ghcr.io/<owner>/chap-disease-forecasting:sha-<commit> or @sha256:<digest>}"
+    image: "${DISEASE_FORECASTING_IMAGE:?set to ghcr.io/hisp-rdc/chap_disease_forecasting:sha-<commit> or @sha256:<digest>}"
     restart: unless-stopped
     init: true
     stop_grace_period: 90s

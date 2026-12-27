@@ -1,6 +1,6 @@
 """Add a verified release pin to the marketplace entry read by `chap-admin`.
 
-Usage (after CI published ghcr.io/<owner>/chap-disease-forecasting:sha-<commit[:7]>
+Usage (after CI published ghcr.io/hisp-rdc/chap_disease_forecasting:sha-<commit[:7]>
 and the acceptance tests passed):
 
     uv run python deploy/pin_release.py --commit <40-char sha> [--version 0.2.0]

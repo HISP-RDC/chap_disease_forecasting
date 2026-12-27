@@ -24,7 +24,8 @@ summary: >-
 developed_for: >-
   Weekly malaria and cholera surveillance at health-zone level in the
   Democratic Republic of the Congo (514 zones). Tested end to end on synthetic
-  data only; not yet validated on real surveillance data.
+  data, with one backtest on real cholera data (63 health zones); not yet
+  validated scientifically.
 
 source:
   repository: https://github.com/HISP-RDC/chap_disease_forecasting

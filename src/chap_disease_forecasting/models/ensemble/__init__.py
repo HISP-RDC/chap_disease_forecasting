@@ -5,7 +5,6 @@ from .policy import (
     ChampionChallengerPolicy,
     HistoricalScore,
     InsufficientEvidenceError,
-    ManualSelectionPolicy,
     SelectionDecision,
 )
 from .runtime import EnsembleForecaster, FallbackForecaster, ForecastFailure
@@ -18,6 +17,5 @@ __all__ = [
     "ForecastFailure",
     "HistoricalScore",
     "InsufficientEvidenceError",
-    "ManualSelectionPolicy",
     "SelectionDecision",
 ]

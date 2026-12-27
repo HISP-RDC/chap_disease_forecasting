@@ -35,7 +35,13 @@ from geojson_pydantic import FeatureCollection
 from pydantic import Field, HttpUrl
 
 from chap_disease_forecasting.artifacts import pack_forecaster, unpack_forecaster
-from chap_disease_forecasting.data import DataValidationError, normalize_week, validate_history
+from chap_disease_forecasting.data import (
+    DataValidationError,
+    ValidationConfig,
+    normalize_week,
+    pad_to_common_end,
+    validate_history,
+)
 from chap_disease_forecasting.evaluation import (
     BacktestConfig,
     RollingOriginBacktester,
@@ -65,7 +71,7 @@ log = structlog.get_logger()
 
 SERVICE_ID = "chap-disease-forecasting"
 REPOSITORY_URL = HttpUrl("https://github.com/HISP-RDC/chap_disease_forecasting")
-MODEL_VERSION = "0.4.1"
+MODEL_VERSION = "0.4.2"
 # 3: neighbour graph and log-scale residual pools in the training descriptor.
 DESCRIPTOR_VERSION = 3
 SUPPORTED_ENGINES = ("xgboost", "lightgbm")
@@ -77,6 +83,9 @@ OUTPUT_DECIMALS = 2
 # CHAP Core 2.4.0 asks for 12 periods on weekly data when a prediction does not
 # set its own horizon (db_worker_functions._get_n_periods).
 MAX_PREDICTION_PERIODS = 12
+REQUIRED_COVARIATES = ("rainfall", "mean_temperature", "population")
+HISTORY_VALIDATION = ValidationConfig(required_covariates=REQUIRED_COVARIATES)
+MAX_THREADS = 12
 
 
 class DiseaseModelConfig(BaseConfig):
@@ -87,7 +96,9 @@ class DiseaseModelConfig(BaseConfig):
     auto_mode: Literal["select", "ensemble", "champion_challenger"] = "select"
     champion: Literal["xgboost", "lightgbm"] = "xgboost"
     n_estimators: int = Field(default=120, ge=10, le=1_000)
-    n_threads: int = Field(default=1, ge=1, le=12)
+    # 0: use the threads granted to the container (OMP_NUM_THREADS). The default
+    # stays a constant because CHAP stores this schema with the model template.
+    n_threads: int = Field(default=0, ge=0, le=MAX_THREADS)
     random_seed: int = 20261025
     selection_backtest_splits: int = Field(default=3, ge=2, le=7)
     selection_min_train_weeks: int = Field(default=104, ge=26, le=180)
@@ -109,11 +120,21 @@ class DiseaseModelConfig(BaseConfig):
     uncertainty_scale: Literal["log1p", "additive"] = "log1p"
 
 
+def _thread_count(config: DiseaseModelConfig) -> int:
+    """Threads per engine: the configured number, else OMP_NUM_THREADS, else one."""
+
+    if config.n_threads > 0:
+        return config.n_threads
+    # OMP_NUM_THREADS may list one value per nesting level, such as "4,2".
+    granted = os.getenv("OMP_NUM_THREADS", "").split(",")[0].strip()
+    return min(max(int(granted), 1), MAX_THREADS) if granted.isdecimal() else 1
+
+
 def _engine_factory(config: DiseaseModelConfig, engine: str) -> Callable[[], Any]:
     if engine == "xgboost":
         xgboost_config = XGBoostConfig(
             n_estimators=config.n_estimators,
-            n_jobs=config.n_threads,
+            n_jobs=_thread_count(config),
             random_state=config.random_seed,
             objective="reg:tweedie" if config.objective == "tweedie" else "count:poisson",
             tweedie_variance_power=(
@@ -124,7 +145,7 @@ def _engine_factory(config: DiseaseModelConfig, engine: str) -> Callable[[], Any
     if engine == "lightgbm":
         lightgbm_config = LightGBMConfig(
             n_estimators=config.n_estimators,
-            n_jobs=config.n_threads,
+            n_jobs=_thread_count(config),
             random_state=config.random_seed,
             objective=config.objective,
             tweedie_variance_power=(
@@ -292,8 +313,57 @@ def _restore_sampler(descriptor: dict[str, Any]) -> HorizonResidualSampler | Non
     return HorizonResidualSampler.from_dict(uncertainty)
 
 
+def _prepare_history(raw: pd.DataFrame) -> pd.DataFrame:
+    """Validate the history, then align locations that stop reporting early."""
+
+    history = validate_history(raw, HISTORY_VALIDATION)
+    empty = _empty_covariates(history)
+    if empty:
+        log.warning("required_covariates_empty", columns=empty)
+    padded, weeks_added = pad_to_common_end(history)
+    if weeks_added:
+        log.warning(
+            "late_locations_padded",
+            locations=len(weeks_added),
+            max_weeks=max(weeks_added.values()),
+            examples=dict(list(weeks_added.items())[:5]),
+        )
+    return padded
+
+
+def _empty_covariates(history: pd.DataFrame) -> list[str]:
+    return [name for name in REQUIRED_COVARIATES if history[name].isna().all()]
+
+
+def _history_warnings(history: pd.DataFrame, field: str) -> list[ValidationDiagnostic]:
+    warnings: list[ValidationDiagnostic] = []
+    empty = _empty_covariates(history)
+    if empty:
+        warnings.append(
+            ValidationDiagnostic.warning(
+                code="required_covariate_empty",
+                message=f"No value at all for: {', '.join(empty)}; forecasts will ignore it.",
+                field=field,
+            )
+        )
+    _, weeks_added = pad_to_common_end(history)
+    if weeks_added:
+        warnings.append(
+            ValidationDiagnostic.warning(
+                code="late_location_history",
+                message=(
+                    f"{len(weeks_added)} location(s) end before the last week of the dataset, "
+                    f"by up to {max(weeks_added.values())} week(s): {list(weeks_added)[:5]}. "
+                    "The absent weeks count as missing and their forecasts are less reliable."
+                ),
+                field=field,
+            )
+        )
+    return warnings
+
+
 def _train_sync(config: DiseaseModelConfig, raw: pd.DataFrame, geo: Any = None) -> dict[str, Any]:
-    history = validate_history(raw)
+    history = _prepare_history(raw)
     locations = sorted(history["location"].astype(str).unique())
     neighbours = (
         neighbour_graph(geo, config.spatial_neighbours, locations)
@@ -379,6 +449,7 @@ def _train_sync(config: DiseaseModelConfig, raw: pd.DataFrame, geo: Any = None) 
         locations=descriptor["locations"],
         locations_with_neighbours=len(neighbours),
         objective=config.objective,
+        threads=_thread_count(config),
         uncertainty_available=descriptor["uncertainty"] is not None,
     )
     return descriptor
@@ -487,7 +558,7 @@ def _align_to_future(future: pd.DataFrame, predictions: pd.DataFrame) -> pd.Data
 
 def _predict_sync(model: Any, historic: pd.DataFrame, future: pd.DataFrame) -> pd.DataFrame:
     descriptor = _validate_descriptor(model)
-    history = validate_history(historic)
+    history = _prepare_history(historic)
     trained = max(_trained_horizons(descriptor))
     requested = int(future.groupby("location")["time_period"].nunique().max())
     if requested > trained:
@@ -548,10 +619,10 @@ async def on_validate_train(
 ) -> list[ValidationDiagnostic]:
     del config, geo
     try:
-        frame = validate_history(data.to_pandas())
+        frame = validate_history(data.to_pandas(), HISTORY_VALIDATION)
     except (DataValidationError, TypeError, ValueError) as exc:
         return [_diagnostic_error("invalid_weekly_history", str(exc), "data")]
-    diagnostics: list[ValidationDiagnostic] = []
+    diagnostics = _history_warnings(frame, "data")
     weeks = frame.groupby("location", observed=True)["time_period"].nunique()
     if int(weeks.min()) < 55:
         diagnostics.append(
@@ -574,7 +645,7 @@ async def on_validate_predict(
 ) -> list[ValidationDiagnostic]:
     del geo
     try:
-        history = validate_history(historic.to_pandas())
+        history = validate_history(historic.to_pandas(), HISTORY_VALIDATION)
     except (DataValidationError, TypeError, ValueError) as exc:
         return [_diagnostic_error("invalid_historic_context", str(exc), "historic")]
     future_frame = future.to_pandas()
@@ -586,7 +657,7 @@ async def on_validate_predict(
                 "future_columns_missing", f"future is missing columns: {sorted(missing)}", "future"
             )
         ]
-    diagnostics: list[ValidationDiagnostic] = []
+    diagnostics = _history_warnings(history, "historic")
     try:
         normalized = future_frame.copy()
         normalized["time_period"] = normalized["time_period"].map(normalize_week)
@@ -638,8 +709,8 @@ def create_app() -> Any:
         model_metadata=ModelMetadata(
             author="HISP DRC engineering team",
             author_note=(
-                "Software validated on synthetic data only; not scientifically validated "
-                "for national use."
+                "Software tested on synthetic data, with one backtest on real cholera data "
+                "(63 health zones); not scientifically validated for national use."
             ),
             author_assessed_status=AssessedStatus.orange,
             organization="HISP DRC",
@@ -650,7 +721,7 @@ def create_app() -> Any:
         period_type=PeriodType.weekly,
         min_prediction_periods=1,
         max_prediction_periods=MAX_PREDICTION_PERIODS,
-        required_covariates=["rainfall", "mean_temperature", "population"],
+        required_covariates=list(REQUIRED_COVARIATES),
         allow_free_additional_continuous_covariates=False,
         requires_geo=False,
         target="disease_cases",

@@ -188,14 +188,3 @@ class HorizonResidualSampler:
             raise ValueError("uncertainty descriptor has no horizons")
         sampler.evaluated_through_ = pd.Timestamp(data["evaluated_through"])
         return sampler
-
-
-@dataclass
-class ResidualSampleForecaster:
-    point_forecaster: object
-    sampler: HorizonResidualSampler
-
-    def predict(self, history: pd.DataFrame) -> pd.DataFrame:
-        if not hasattr(self.point_forecaster, "predict"):
-            raise TypeError("point_forecaster must implement predict")
-        return self.sampler.add_samples(self.point_forecaster.predict(history))

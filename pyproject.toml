@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "chap-disease-forecasting"
-version = "0.4.1"
+version = "0.4.2"
 description = "Weekly forecasting of climate-sensitive diseases (malaria, cholera) for CHAP, with XGBoost, LightGBM and controlled model selection"
 readme = "README.md"
 license = "AGPL-3.0-or-later"
@@ -13,11 +13,9 @@ authors = [{ name = "HISP DRC engineering team" }]
 requires-python = ">=3.13"
 dependencies = [
     "chapkit>=2.4.1,<3",
-    "joblib>=1.5,<2",
     "lightgbm>=4.6,<5",
     "numpy>=2.3,<3",
     "pandas>=2.3.3,<4",
-    "psutil>=7,<8",
     "scikit-learn>=1.7,<2",
     "structlog>=25,<26",
     "xgboost>=3.1,<4",
