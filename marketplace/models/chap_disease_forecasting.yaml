@@ -36,8 +36,8 @@ source:
 
 # Copied from MLServiceInfo.model_metadata (a test keeps them equal).
 attribution:
-  author: HISP DRC engineering team
-  organization: HISP DRC
+  author: Ebed Meleck Makoso
+  organization: HISP RDC Engineering Team
 
 maintainers:
   [{ name: "Ebed Meleck Makoso", email: "ebedmeleckmakoso@gmail.com" }]

@@ -707,13 +707,13 @@ def create_app() -> Any:
             "past forecast errors, scale with the case level and are not calibrated."
         ),
         model_metadata=ModelMetadata(
-            author="HISP DRC engineering team",
+            author="Ebed Meleck Makoso",
             author_note=(
                 "Software tested on synthetic data, with one backtest on real cholera data "
                 "(63 health zones); not scientifically validated for national use."
             ),
             author_assessed_status=AssessedStatus.orange,
-            organization="HISP DRC",
+            organization="HISP RDC Engineering Team",
             # Also the AGPL-3.0 section 13 source offer to users reaching the service.
             repository_url=HttpUrl(REPOSITORY_URL),
             documentation_url=HttpUrl(f"{REPOSITORY_URL}#readme"),

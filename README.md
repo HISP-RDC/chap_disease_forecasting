@@ -581,11 +581,11 @@ evaluation and roadmap.
 
 ## Authors
 
-Designed and developed by Ebed Meleck, with the HISP DRC engineering team.
+Designed and developed by Ebed Meleck Makoso, with the HISP RDC Engineering Team.
 
 ## License
 
-Copyright (C) 2026 HISP DRC.
+Copyright (C) 2026 Ebed Meleck Makoso.
 
 This program is free software: you can redistribute it and/or modify it under
 the terms of the GNU Affero General Public License as published by the Free

@@ -9,7 +9,7 @@ description = "Weekly forecasting of climate-sensitive diseases (malaria, choler
 readme = "README.md"
 license = "AGPL-3.0-or-later"
 license-files = ["LICENSE"]
-authors = [{ name = "Ebed Meleck" }, { name = "HISP DRC engineering team" }]
+authors = [{ name = "Ebed Meleck Makoso" }, { name = "HISP RDC Engineering Team" }]
 requires-python = ">=3.13"
 dependencies = [
     "chapkit>=2.4.1,<3",
